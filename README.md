@@ -28,21 +28,40 @@ npm install
 npm run dev
 ```
 
-With no Supabase keys the app runs in **Demo mode**: data is kept in your browser only, with a few sample notes so the wall isn't empty.
+With no Firebase settings the app runs in **Demo mode**: data is kept in your browser only, with a few sample notes so the wall isn't empty.
 Set `VITE_ADMIN_EMAIL` in `.env.local` to choose the demo admin (otherwise the first person to sign up is admin).
 
-## Connect the real backend (Supabase, free)
+## Connect the real backend (Firebase, free Spark plan)
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Open `supabase/schema.sql`, replace `CHANGE_ME@example.com` with the admin's email, then paste the whole file into **SQL Editor → Run**. (Don't commit the real email if the repo is public.)
-3. **Authentication → Sign In / Providers → Email**: turn off *Confirm email* if you want people to get in straight away (otherwise they confirm by email first).
-4. Copy `.env.example` to `.env.local` and fill `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (Project Settings → API).
-5. `npm run dev` — the *Demo mode* badge disappears and everyone shares the same wall in real time.
+1. Create a project at [console.firebase.google.com](https://console.firebase.google.com) (stay on the free **Spark** plan).
+2. **Build → Authentication → Get started → Email/Password → Enable.**
+3. **Build → Firestore Database → Create database** (production mode, pick a region near you).
+4. In Firestore, **Start collection** `private`, document ID `admin`, one field `email` (string) = the admin's email.
+   This keeps the admin email out of the code. The admin should be the first to sign up.
+5. **Project settings → Your apps → Web (`</>`)**, register an app and copy the config into `.env.local`:
+   ```
+   VITE_FIREBASE_API_KEY=...
+   VITE_FIREBASE_AUTH_DOMAIN=...
+   VITE_FIREBASE_PROJECT_ID=...
+   VITE_FIREBASE_APP_ID=...
+   ```
+   (These values are not secret: the security rules protect the data.)
+6. Publish the security rules: `npx firebase login`, `npx firebase use --add` (pick your project), then `npx firebase deploy --only firestore:rules`.
+7. `npm run dev`. The *Demo mode* badge disappears and everyone shares the same wall in real time.
 
 Optional: add a free [GIPHY](https://developers.giphy.com) key as `VITE_GIPHY_KEY` for GIF search in roasts (without it, people paste a GIF link).
 
-All permission rules live in the database (row-level security + functions), so the app can't be tricked from the browser:
-only admins toggle the sign-up window and approvers, only approvers decide requests (never on their own notes, except the admin), only owners ask for completion/extension and peel approved notes.
+### Who can do what (enforced in `firestore.rules`)
+
+- Sign-up only works while the admin has the window open (the admin can always join). A blocked sign-up leaves no account behind.
+- Nobody can make themselves admin or approver; only the admin toggles approvers and the sign-up window.
+- Only a note's owner can ask for completion or an extension. Only an approver (never on their own note; the admin on anything) can grant it, and the deadline can only move to exactly what was requested, once.
+- Only the owner (or admin) can peel off an approved note. Anyone can drag notes around. Comments are always posted under your own name.
+- People who aren't members see nothing.
+
+`npm run test:rules` runs 14 tests against these rules in the Firebase emulator (needs Java 21+).
+`npm run emulators` + `npm run dev:emulator` runs the whole app against local emulators, no Firebase project needed
+(add the `private/admin` document in the emulator first).
 
 ## iOS and Android
 
@@ -53,9 +72,13 @@ npm run cap:android   # builds web, syncs, opens Android Studio
 npm run cap:ios       # builds web, syncs, opens Xcode (macOS only)
 ```
 
-Every push to `main` runs GitHub Actions, which builds the web app and an **Android debug APK** you can download from the run's *Artifacts* and install on any Android phone.
-Add the Supabase keys as repository secrets (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) so those builds use the real backend.
+Every push to `main` runs GitHub Actions: it tests the security rules, builds the web app and an **Android debug APK** you can download from the run's *Artifacts* and install on any Android phone.
+Add the four `VITE_FIREBASE_*` values as repository secrets so those builds use the real backend.
+
+## Hosting (free)
+
+`firebase.json` is ready for Firebase Hosting: `npm run build && npx firebase deploy --only hosting`.
 
 ## Stack
 
-React 19 + TypeScript + Vite · Capacitor 9 · Supabase (Postgres, Auth, Realtime) · pure CSS for the cork, paper, flames and animations · self-hosted handwriting fonts (Caveat, Permanent Marker, Patrick Hand).
+React 19 + TypeScript + Vite · Capacitor 9 · Firebase (Auth, Cloud Firestore with realtime listeners, Hosting) · pure CSS for the cork, paper, flames and animations · self-hosted handwriting fonts (Caveat, Permanent Marker, Patrick Hand).

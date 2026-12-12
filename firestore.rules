@@ -1,0 +1,192 @@
+rules_version = '2';
+
+// The Great Wall of Vinaygam Brothers: every permission lives here, so the app cannot be tricked from a browser.
+// The admin's email is the document private/admin -> { email: "..." }, created once in the Firebase console.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ───────── helpers ─────────
+    function signedIn() { return request.auth != null; }
+    function path(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
+    function me() { return get(path('profiles', request.auth.uid)).data; }
+    function isMember() { return signedIn() && exists(path('profiles', request.auth.uid)); }
+    function isAdmin() { return isMember() && me().is_admin == true; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isAdminEmail() {
+      return signedIn() && request.auth.token.email != null
+        && exists(path('private', 'admin'))
+        && get(path('private', 'admin')).data.email.lower() == myEmail();
+    }
+    function signupOpen() {
+      return !exists(path('config', 'settings')) || get(path('config', 'settings')).data.signup_open == true;
+    }
+    // Approvers verify other people's notes; the admin may verify anything (so a lone admin is never stuck).
+    function canDecide(task) {
+      return isMember() && (me().is_admin == true || (me().is_approver == true && task.owner_id != request.auth.uid));
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function isStr(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function isIso(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T.*Z$'); }
+
+    // ───────── private (admin email) ─────────
+    match /private/{doc} {
+      allow read, write: if false;
+    }
+
+    // ───────── sign-up window ─────────
+    match /config/settings {
+      allow read: if true; // the sign-up page shows OPEN / CLOSED before anyone logs in
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['signup_open'])
+        && request.resource.data.signup_open is bool;
+    }
+
+    // ───────── profiles ─────────
+    match /profiles/{uid} {
+      allow read: if isMember();
+      // Sign-up: only while the window is open (the admin can always join). Nobody can make themselves admin/approver.
+      allow create: if signedIn() && request.auth.uid == uid
+        && (signupOpen() || isAdminEmail())
+        && request.resource.data.keys().hasOnly(['email','display_name','note_color','watermark','watermark_style','is_admin','is_approver','created_at'])
+        && request.resource.data.email == myEmail()
+        && isStr(request.resource.data.display_name, 1, 40)
+        && isStr(request.resource.data.note_color, 4, 9)
+        && isStr(request.resource.data.watermark, 0, 40)
+        && request.resource.data.watermark_style in ['diagonal','stamp','signature']
+        && request.resource.data.is_admin == isAdminEmail()
+        && request.resource.data.is_approver == isAdminEmail()
+        && isIso(request.resource.data.created_at);
+      allow update: if
+        // your own look
+        (isMember() && request.auth.uid == uid
+          && changed().hasOnly(['display_name','note_color','watermark','watermark_style'])
+          && isStr(request.resource.data.display_name, 1, 40)
+          && isStr(request.resource.data.note_color, 4, 9)
+          && isStr(request.resource.data.watermark, 0, 40)
+          && request.resource.data.watermark_style in ['diagonal','stamp','signature'])
+        // the admin assigns approvers
+        || (isAdmin() && changed().hasOnly(['is_approver']) && request.resource.data.is_approver is bool);
+      allow delete: if false;
+    }
+
+    // ───────── walls ─────────
+    match /walls/{wallId} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['name','emoji','owner_id','created_at'])
+        && request.resource.data.owner_id == request.auth.uid
+        && isStr(request.resource.data.name, 1, 60)
+        && isStr(request.resource.data.emoji, 1, 16)
+        && isIso(request.resource.data.created_at);
+      allow update, delete: if false;
+    }
+
+    // ───────── tasks (sticky notes) ─────────
+    match /tasks/{taskId} {
+      allow read: if isMember();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['wall_id','owner_id','brief','description','deadline','close_by','status','x','y','tilt','extensions','created_at','closed_at'])
+        && exists(path('walls', request.resource.data.wall_id))
+        && request.resource.data.owner_id == request.auth.uid
+        && isStr(request.resource.data.brief, 1, 80)
+        && isStr(request.resource.data.description, 0, 1000)
+        && isIso(request.resource.data.deadline)
+        && isIso(request.resource.data.close_by)
+        && request.resource.data.close_by >= request.resource.data.deadline
+        && request.resource.data.status == 'active'
+        && request.resource.data.extensions == 0
+        && request.resource.data.closed_at == null
+        && request.resource.data.x is number && request.resource.data.y is number && request.resource.data.tilt is number;
+
+      // Anyone on the wall can move a note around.
+      function isMove() {
+        return isMember() && changed().hasOnly(['x','y','tilt'])
+          && request.resource.data.x is number && request.resource.data.y is number && request.resource.data.tilt is number;
+      }
+
+      // An approver's verdict: the task changes in the same batch that approves a pending request for it.
+      function isVerdict() {
+        let rid = request.resource.data.decided_request;
+        let before = get(path('task_requests', rid)).data;
+        let after = getAfter(path('task_requests', rid)).data;
+        return canDecide(resource.data)
+          && before.task_id == taskId && before.status == 'pending'
+          && after.status == 'approved' && after.decided_by == request.auth.uid
+          && resource.data.status == 'active'
+          && (
+            (before.kind == 'complete'
+              && changed().hasOnly(['status','decided_request'])
+              && request.resource.data.status == 'approved')
+            ||
+            (before.kind == 'extend'
+              && changed().hasOnly(['deadline','close_by','extensions','decided_request'])
+              && request.resource.data.deadline == before.new_deadline
+              && request.resource.data.extensions == resource.data.extensions + 1
+              && request.resource.data.close_by == (resource.data.close_by < before.new_deadline ? before.new_deadline : resource.data.close_by))
+          );
+      }
+
+      // After sign-off the owner (or admin) peels it off the wall.
+      function isPeel() {
+        return isMember()
+          && (resource.data.owner_id == request.auth.uid || isAdmin())
+          && resource.data.status == 'approved'
+          && changed().hasOnly(['status','closed_at'])
+          && request.resource.data.status == 'closed'
+          && isIso(request.resource.data.closed_at);
+      }
+
+      allow update: if isMove() || isVerdict() || isPeel();
+      allow delete: if false;
+    }
+
+    // ───────── completion / extension requests ─────────
+    match /task_requests/{rid} {
+      allow read: if isMember();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['task_id','kind','requested_by','new_deadline','note','status','decided_by','decision_note','created_at','decided_at'])
+        && exists(path('tasks', request.resource.data.task_id))
+        && get(path('tasks', request.resource.data.task_id)).data.owner_id == request.auth.uid
+        && get(path('tasks', request.resource.data.task_id)).data.status == 'active'
+        && request.resource.data.requested_by == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.decided_by == null
+        && request.resource.data.decided_at == null
+        && request.resource.data.decision_note == ''
+        && isStr(request.resource.data.note, 0, 500)
+        && isIso(request.resource.data.created_at)
+        && (
+          (request.resource.data.kind == 'complete' && request.resource.data.new_deadline == null)
+          || (request.resource.data.kind == 'extend'
+              && isIso(request.resource.data.new_deadline)
+              && request.resource.data.new_deadline > get(path('tasks', request.resource.data.task_id)).data.deadline)
+        );
+
+      allow update: if canDecide(get(path('tasks', resource.data.task_id)).data)
+        && resource.data.status == 'pending'
+        && changed().hasOnly(['status','decided_by','decision_note','decided_at'])
+        && request.resource.data.status in ['approved','rejected']
+        && request.resource.data.decided_by == request.auth.uid
+        && isStr(request.resource.data.decision_note, 0, 500)
+        && isIso(request.resource.data.decided_at);
+
+      allow delete: if false;
+    }
+
+    // ───────── comments, cheers and roasts ─────────
+    match /comments/{cid} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['task_id','author_id','kind','body','sticker','gif_url','created_at'])
+        && request.resource.data.author_id == request.auth.uid
+        && exists(path('tasks', request.resource.data.task_id))
+        && request.resource.data.kind in ['comment','roast','cheer']
+        && isStr(request.resource.data.body, 0, 500)
+        && (request.resource.data.sticker == null || isStr(request.resource.data.sticker, 1, 20))
+        && (request.resource.data.gif_url == null || (request.resource.data.gif_url is string && request.resource.data.gif_url.matches('^https://.{1,500}$')))
+        && isIso(request.resource.data.created_at);
+      allow update, delete: if false;
+    }
+  }
+}

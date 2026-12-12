@@ -1,7 +1,7 @@
 /**
  * Demo backend: everything lives in this browser's localStorage.
  * Lets anyone try the app with zero setup. Multiple tabs stay in sync.
- * Not secure (passwords are stored in plain text) — use Supabase for real users.
+ * Not secure (passwords are stored in plain text) — use Firebase for real users.
  */
 import type { Api } from './api';
 import type { Profile, Snapshot, Task, TaskComment, TaskRequest, Wall } from './types';

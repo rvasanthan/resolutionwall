@@ -9,3 +9,6 @@ android/.gradle
 android/app/build
 android/build
 *.tsbuildinfo
+firestore-debug.log
+*-debug.log
+.env*.local

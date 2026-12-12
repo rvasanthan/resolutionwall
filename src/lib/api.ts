@@ -6,10 +6,10 @@ import type {
   Snapshot,
 } from './types';
 import { createLocalApi } from './localApi';
-import { createSupabaseApi } from './supabaseApi';
+import { createFirebaseApi } from './firebaseApi';
 
 export interface Api {
-  mode: 'demo' | 'supabase';
+  mode: 'demo' | 'firebase';
   currentUser(): Promise<Profile | null>;
   onAuthChange(cb: (p: Profile | null) => void): () => void;
   isSignupOpen(): Promise<boolean>;
@@ -39,10 +39,15 @@ export interface Api {
   addComment(taskId: string, kind: CommentKind, body: string, sticker: string | null, gifUrl: string | null): Promise<void>;
 }
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+const env = import.meta.env;
+const firebase = {
+  apiKey: env.VITE_FIREBASE_API_KEY as string | undefined,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
+  projectId: env.VITE_FIREBASE_PROJECT_ID as string | undefined,
+  appId: env.VITE_FIREBASE_APP_ID as string | undefined,
+};
 
-/** Demo mode only. With Supabase the admin email lives in supabase/schema.sql. Empty = first sign-up becomes admin. */
+/** Demo mode only. With Firebase the admin email lives in the Firestore doc private/admin. Empty = first sign-up becomes admin. */
 export const ADMIN_EMAIL = ((import.meta.env.VITE_ADMIN_EMAIL as string | undefined) ?? '').trim().toLowerCase();
 
-export const api: Api = url && key ? createSupabaseApi(url, key) : createLocalApi(ADMIN_EMAIL);
+export const api: Api = firebase.apiKey && firebase.projectId ? createFirebaseApi(firebase) : createLocalApi(ADMIN_EMAIL);

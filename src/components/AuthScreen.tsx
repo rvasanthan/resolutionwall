@@ -152,7 +152,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
           </button>
           {api.mode === 'demo' && (
             <p className="muted" style={{ fontSize: '.9rem', marginBottom: 0 }}>
-              Demo mode: everything is saved in this browser only. Connect Supabase to share the wall with everyone.
+              Demo mode: everything is saved in this browser only. Connect Firebase to share the wall with everyone.
             </p>
           )}
         </form>
