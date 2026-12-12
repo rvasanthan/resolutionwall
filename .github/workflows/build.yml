@@ -37,8 +37,7 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
+      # GitHub's Ubuntu runners ship the Android SDK (ANDROID_HOME), so no setup step is needed.
       - name: Build Android debug APK
         run: |
           npx cap sync android
