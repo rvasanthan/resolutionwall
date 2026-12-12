@@ -15,6 +15,13 @@ export interface Api {
   isSignupOpen(): Promise<boolean>;
   signUp(input: SignUpInput): Promise<Profile>;
   signIn(email: string, password: string): Promise<Profile>;
+  /** False where Google sign-in can't run (Demo mode, inside the iOS/Android shell). */
+  googleAvailable: boolean;
+  /** profile is null when this Google account has not joined the wall yet: call finishSignUp next. */
+  signInWithGoogle(): Promise<{ profile: Profile | null; suggestedName: string }>;
+  finishSignUp(look: Pick<SignUpInput, 'display_name' | 'note_color' | 'watermark' | 'watermark_style'>): Promise<Profile>;
+  /** Backs out of a Google sign-in that never got a profile. */
+  cancelSignUp(): Promise<void>;
   signOut(): Promise<void>;
 
   load(): Promise<Snapshot>;

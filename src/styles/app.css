@@ -153,6 +153,9 @@
 .auth .deco { position: absolute; pointer-events: none; }
 .switcher { display: flex; gap: .4rem; margin-bottom: 1rem; }
 .switcher button { flex: 1; }
+.or { display: flex; align-items: center; gap: .6rem; margin: .9rem 0 .7rem; color: var(--ink-soft); font-family: var(--hand); font-size: 1.15rem; }
+.or::before, .or::after { content: ''; flex: 1; border-top: 1.5px dashed rgba(43,33,24,.3); }
+.btn.google { background: #fff; font-family: var(--print); font-size: 1.1rem; font-weight: 400; }
 
 .sign {
   display: inline-block; padding: .3rem .8rem; border-radius: 6px;

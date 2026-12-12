@@ -6,6 +6,8 @@ import {
   initializeAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
   signOut,
   connectAuthEmulator,
   type Auth,
@@ -26,7 +28,7 @@ import {
 } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import type { Api } from './api';
-import type { AppSettings, Profile, Snapshot, Task, TaskRequest } from './types';
+import type { AppSettings, Profile, SignUpInput, Snapshot, Task, TaskRequest } from './types';
 
 type Coll = 'profiles' | 'walls' | 'tasks' | 'task_requests' | 'comments';
 const COLLS: Coll[] = ['profiles', 'walls', 'tasks', 'task_requests', 'comments'];
@@ -40,6 +42,9 @@ function friendly(e: unknown): Error {
   if (code === 'auth/weak-password') return new Error('Password needs at least 6 characters.');
   if (code === 'auth/invalid-email') return new Error('That email looks wrong.');
   if (code === 'auth/too-many-requests') return new Error('Too many tries. Take a breath and try again in a minute.');
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return new Error('Google sign-in was cancelled.');
+  if (code === 'auth/popup-blocked') return new Error('Your browser blocked the Google pop-up. Allow pop-ups for this site and try again.');
+  if (code === 'auth/operation-not-allowed') return new Error('Google sign-in is not switched on in Firebase yet.');
   if (code === 'permission-denied') return new Error('Not allowed. Only the right person (owner, approver or admin) can do that.');
   return new Error(msg);
 }
@@ -134,6 +139,39 @@ export function createFirebaseApi(options: FirebaseOptions): Api {
   const list = <T,>(c: Coll) => [...cache[c].values()] as unknown as T[];
   const byCreated = <T extends { created_at: string }>(a: T[]) => a.sort((x, y) => x.created_at.localeCompare(y.created_at));
 
+  type Look = Pick<SignUpInput, 'display_name' | 'note_color' | 'watermark' | 'watermark_style'>;
+  /** Creates the member's profile. The security rules reject it while the sign-up window is closed. */
+  const createProfile = async (user: User, look: Look): Promise<Profile> => {
+    const profile = {
+      email: (user.email ?? '').toLowerCase(),
+      display_name: look.display_name.trim().slice(0, 24),
+      note_color: look.note_color,
+      watermark: (look.watermark.trim() || look.display_name.trim()).slice(0, 24),
+      watermark_style: look.watermark_style,
+      is_admin: false,
+      is_approver: false,
+      created_at: now(),
+    };
+    // Try as admin first (rules only accept it for the admin email), then as a regular member.
+    try {
+      await setDoc(profileRef(user.uid), { ...profile, is_admin: true, is_approver: true });
+      await setDoc(settingsRef, { signup_open: true }, { merge: true }).catch(() => {});
+    } catch {
+      try {
+        await setDoc(profileRef(user.uid), profile);
+      } catch (e) {
+        // Sign-up window closed: remove the half-made login so the email stays free.
+        await user.delete().catch(() => signOut(auth));
+        if ((e as { code?: string }).code === 'permission-denied')
+          throw new Error('The sign-up window is closed. Ask the admin to open it.');
+        throw friendly(e);
+      }
+    }
+    const p = await loadProfile(user);
+    if (!p) throw new Error('Your profile could not be created.');
+    return p;
+  };
+
   const authReady = new Promise<void>((r) => { const off = onAuthStateChanged(auth, () => { off(); r(); }); });
 
   return {
@@ -158,35 +196,24 @@ export function createFirebaseApi(options: FirebaseOptions): Api {
     },
     async signUp(input) {
       const cred = await wrap(() => createUserWithEmailAndPassword(auth, input.email.trim(), input.password));
-      const email = (cred.user.email ?? input.email).toLowerCase();
-      const profile: Omit<Profile, 'id' | 'is_admin' | 'is_approver'> & { is_admin: boolean; is_approver: boolean } = {
-        email,
-        display_name: input.display_name.trim().slice(0, 24),
-        note_color: input.note_color,
-        watermark: (input.watermark.trim() || input.display_name.trim()).slice(0, 24),
-        watermark_style: input.watermark_style,
-        is_admin: false,
-        is_approver: false,
-        created_at: now(),
-      };
-      // Try as admin first (rules only accept it for the admin email), then as a regular member.
-      try {
-        await setDoc(profileRef(cred.user.uid), { ...profile, is_admin: true, is_approver: true });
-        await setDoc(settingsRef, { signup_open: true }, { merge: true }).catch(() => {});
-      } catch {
-        try {
-          await setDoc(profileRef(cred.user.uid), profile);
-        } catch (e) {
-          // Sign-up window closed: remove the half-made login so the email stays free.
-          await cred.user.delete().catch(() => signOut(auth));
-          if ((e as { code?: string }).code === 'permission-denied')
-            throw new Error('The sign-up window is closed. Ask the admin to open it.');
-          throw friendly(e);
-        }
-      }
-      const p = await loadProfile(cred.user);
-      if (!p) throw new Error('Your profile could not be created.');
-      return p;
+      return createProfile(cred.user, input);
+    },
+    googleAvailable: !Capacitor.isNativePlatform(), // Google blocks sign-in inside app WebViews
+    async signInWithGoogle() {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await wrap(() => signInWithPopup(auth, provider));
+      return { profile: await loadProfile(cred.user), suggestedName: cred.user.displayName ?? cred.user.email?.split('@')[0] ?? '' };
+    },
+    async finishSignUp(look) {
+      const u = auth.currentUser;
+      if (!u) throw new Error('Please sign in with Google again.');
+      return createProfile(u, look);
+    },
+    async cancelSignUp() {
+      const u = auth.currentUser;
+      if (u && !(await loadProfile(u))) await u.delete().catch(() => {});
+      await signOut(auth).catch(() => {});
     },
     async signIn(email, password) {
       const cred = await wrap(() => signInWithEmailAndPassword(auth, email.trim(), password));

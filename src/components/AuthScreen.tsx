@@ -62,7 +62,7 @@ export function LookPicker(props: {
 }
 
 export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
-  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [mode, setMode] = useState<'in' | 'up' | 'google'>('in');
   const [open, setOpen] = useState<boolean | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -77,6 +77,27 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
     api.isSignupOpen().then(setOpen).catch(() => setOpen(false));
   }, []);
 
+  const google = async () => {
+    setErr('');
+    setBusy(true);
+    try {
+      const r = await api.signInWithGoogle();
+      if (r.profile) return onAuthed(r.profile);
+      // New here: pick a colour and watermark before joining.
+      setName(r.suggestedName.slice(0, 24));
+      setMode('google');
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelGoogle = async () => {
+    await api.cancelSignUp();
+    setMode('up');
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
@@ -85,6 +106,8 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
       const p =
         mode === 'in'
           ? await api.signIn(email, password)
+          : mode === 'google'
+          ? await api.finishSignUp({ display_name: name, note_color: color, watermark: watermark || name, watermark_style: style })
           : await api.signUp({ email, password, display_name: name, note_color: color, watermark: watermark || name, watermark_style: style });
       onAuthed(p);
     } catch (e) {
@@ -104,12 +127,18 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
           <small>Stick it. Do it. Or get roasted. 🍅</small>
         </div>
         <form className="auth-card paper" onSubmit={submit}>
+          {mode === 'google' ? (
+            <p style={{ margin: '0 0 .8rem', fontFamily: 'var(--hand)', fontSize: '1.3rem', fontWeight: 700 }}>
+              Almost in! Pick your note colour and watermark. ✨
+            </p>
+          ) : (
           <div className="switcher">
             <button type="button" className={`btn${mode === 'in' ? ' primary' : ''}`} onClick={() => setMode('in')}>Sign in</button>
             <button type="button" className={`btn${mode === 'up' ? ' primary' : ''}`} onClick={() => setMode('up')}>Sign up</button>
           </div>
+          )}
 
-          {mode === 'up' && (
+          {mode !== 'in' && (
             <p style={{ margin: '0 0 .8rem' }}>
               Sign-up window:{' '}
               {open === null ? '…' : <span className={`sign ${open ? 'open' : 'closed'}`}>{open ? 'OPEN' : 'CLOSED'}</span>}
@@ -117,12 +146,13 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
             </p>
           )}
 
-          {mode === 'up' && (
+          {mode !== 'in' && (
             <label className="field">
               <span>Your name</span>
               <input className="input" required maxLength={24} value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" />
             </label>
           )}
+          {mode !== 'google' && (<>
           <label className="field">
             <span>Email</span>
             <input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
@@ -131,8 +161,9 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
             <span>Password</span>
             <input className="input" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'in' ? 'current-password' : 'new-password'} />
           </label>
+          </>)}
 
-          {mode === 'up' && (
+          {mode !== 'in' && (
             <LookPicker
               name={name}
               color={color}
@@ -150,6 +181,19 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
           <button className="btn primary" style={{ width: '100%', fontSize: '1.4rem' }} disabled={busy}>
             {busy ? 'Sticking…' : mode === 'in' ? 'Enter the wall →' : 'Join the wall →'}
           </button>
+          {mode === 'google' && (
+            <button type="button" className="btn ghost" style={{ width: '100%', marginTop: '.4rem' }} onClick={cancelGoogle}>
+              Cancel
+            </button>
+          )}
+          {mode !== 'google' && api.googleAvailable && (
+            <>
+              <div className="or"><span>or</span></div>
+              <button type="button" className="btn google" style={{ width: '100%' }} onClick={google} disabled={busy}>
+                <GoogleG /> {mode === 'in' ? 'Sign in with Google' : 'Sign up with Google'}
+              </button>
+            </>
+          )}
           {api.mode === 'demo' && (
             <p className="muted" style={{ fontSize: '.9rem', marginBottom: 0 }}>
               Demo mode: everything is saved in this browser only. Connect Firebase to share the wall with everyone.
@@ -158,5 +202,16 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
         </form>
       </div>
     </div>
+  );
+}
+
+function GoogleG() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden style={{ verticalAlign: '-4px', marginRight: '.4rem' }}>
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }

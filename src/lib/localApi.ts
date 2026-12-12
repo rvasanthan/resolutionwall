@@ -160,6 +160,14 @@ export function createLocalApi(adminEmail: string): Api {
     async signOut() {
       setSession(null);
     },
+    googleAvailable: false,
+    async signInWithGoogle() {
+      throw new Error('Google sign-in needs Firebase (not available in Demo mode).');
+    },
+    async finishSignUp() {
+      throw new Error('Google sign-in needs Firebase (not available in Demo mode).');
+    },
+    async cancelSignUp() {},
     async load() {
       const { passwords: _pw, ...snap } = read();
       void _pw;
