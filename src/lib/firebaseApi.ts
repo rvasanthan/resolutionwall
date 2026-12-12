@@ -120,8 +120,14 @@ export function createFirebaseApi(options: FirebaseOptions): Api {
 
   const loadProfile = async (u: User | null): Promise<Profile | null> => {
     if (!u) return null;
-    const s = await getDoc(profileRef(u.uid));
-    return s.exists() ? ({ ...s.data(), id: s.id } as Profile) : null;
+    try {
+      const s = await getDoc(profileRef(u.uid));
+      return s.exists() ? ({ ...s.data(), id: s.id } as Profile) : null;
+    } catch (e) {
+      // Only members may read profiles, so a login that has not joined yet is refused: that means "no profile".
+      if ((e as { code?: string }).code === 'permission-denied') return null;
+      throw friendly(e);
+    }
   };
 
   const uid = () => {
