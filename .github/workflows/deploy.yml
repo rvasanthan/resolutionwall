@@ -57,6 +57,9 @@ jobs:
           PROJECT=$(grep '^VITE_FIREBASE_PROJECT_ID=' .env.production | cut -d= -f2 | tr -d '[:space:]')
           npx firebase deploy --only hosting --project "$PROJECT" --non-interactive
           echo "Live at https://$PROJECT.web.app" >> "$GITHUB_STEP_SUMMARY"
-          # Needs the service account to have the "Service Usage Consumer" role (Google Cloud IAM).
-          npx firebase deploy --only firestore:rules --project "$PROJECT" --non-interactive
+          # Rules need the service account to have "Service Usage Consumer" + "Firebase Rules Admin" (Google Cloud IAM).
+          # If it can't, warn instead of failing: the rules can also be published by hand in the console.
+          if ! npx firebase deploy --only firestore:rules --project "$PROJECT" --non-interactive; then
+            echo "::warning::Firestore rules were not deployed (service account lacks permission). Publish firestore.rules in the Firebase console if you changed it."
+          fi
           rm -f "$RUNNER_TEMP/sa.json"
