@@ -1,0 +1,60 @@
+name: Deploy to Firebase
+
+# Deploys the website (Firebase Hosting) and the Firestore security rules.
+# Needs one repository secret: FIREBASE_SERVICE_ACCOUNT (the JSON key from
+# Firebase console -> Project settings -> Service accounts -> Generate new private key).
+# The web config comes from .env.production (public values, safe to commit).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check setup
+        id: check
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ] || ! grep -q '^VITE_FIREBASE_PROJECT_ID=.\+' .env.production 2>/dev/null; then
+            echo "Firebase is not set up yet (missing FIREBASE_SERVICE_ACCOUNT secret or .env.production). Skipping deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - if: steps.check.outputs.ready == 'true'
+        run: npm ci
+
+      - name: Build
+        if: steps.check.outputs.ready == 'true'
+        run: npm run build
+        env:
+          VITE_GIPHY_KEY: ${{ secrets.VITE_GIPHY_KEY }}
+
+      - name: Deploy hosting + Firestore rules
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          PROJECT=$(grep '^VITE_FIREBASE_PROJECT_ID=' .env.production | cut -d= -f2 | tr -d '[:space:]')
+          npx firebase deploy --only hosting,firestore:rules --project "$PROJECT" --non-interactive
+          echo "Live at https://$PROJECT.web.app" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/sa.json"

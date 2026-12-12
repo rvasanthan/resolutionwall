@@ -27,14 +27,10 @@ jobs:
       - name: Test Firestore security rules (emulator)
         run: npm run test:rules
 
-      # Firebase settings are optional: without them the app builds in Demo mode.
+      # Uses the Firebase web config in .env.production (Demo mode if it is empty).
       - name: Build web app
         run: npm run build
         env:
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_GIPHY_KEY: ${{ secrets.VITE_GIPHY_KEY }}
 
       - uses: actions/upload-artifact@v4
