@@ -1,0 +1,9 @@
+{
+  "name": "The Great Wall of Vinaygam Brothers",
+  "short_name": "Great Wall",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#5b3a1e",
+  "theme_color": "#5b3a1e",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

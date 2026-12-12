@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Great Wall of Vinaygam Brothers</string>
+    <string name="title_activity_main">The Great Wall of Vinaygam Brothers</string>
+    <string name="package_name">com.vinaygambrothers.greatwall</string>
+    <string name="custom_url_scheme">com.vinaygambrothers.greatwall</string>
+</resources>
