@@ -55,6 +55,8 @@ jobs:
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           PROJECT=$(grep '^VITE_FIREBASE_PROJECT_ID=' .env.production | cut -d= -f2 | tr -d '[:space:]')
-          npx firebase deploy --only hosting,firestore:rules --project "$PROJECT" --non-interactive
+          npx firebase deploy --only hosting --project "$PROJECT" --non-interactive
           echo "Live at https://$PROJECT.web.app" >> "$GITHUB_STEP_SUMMARY"
+          # Needs the service account to have the "Service Usage Consumer" role (Google Cloud IAM).
+          npx firebase deploy --only firestore:rules --project "$PROJECT" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
