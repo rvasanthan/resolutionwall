@@ -87,6 +87,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
       setName(r.suggestedName.slice(0, 24));
       setMode('google');
     } catch (e) {
+      console.error(e);
       setErr((e as Error).message);
     } finally {
       setBusy(false);
@@ -111,6 +112,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
           : await api.signUp({ email, password, display_name: name, note_color: color, watermark: watermark || name, watermark_style: style });
       onAuthed(p);
     } catch (e) {
+      console.error(e);
       setErr((e as Error).message);
     } finally {
       setBusy(false);
@@ -200,6 +202,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
             </p>
           )}
         </form>
+        <p style={{ textAlign: 'center', fontSize: '.75rem', color: 'rgba(40,20,5,.55)', marginTop: '.6rem' }}>version {__BUILD__}</p>
       </div>
     </div>
   );
